@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import Header from '../components/dashboard/Header';
+import LogoUpload from '../components/settings/LogoUpload';
 
 export default function Settings() {
   const [saving, setSaving] = useState(false);
@@ -14,6 +15,9 @@ export default function Settings() {
         </h1>
 
         <div className="space-y-6">
+          {/* Logo Upload */}
+          <LogoUpload />
+
           <div className="card">
             <h2 className="text-lg font-semibold text-gray-900 mb-4">
               Voz Institucional

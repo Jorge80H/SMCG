@@ -87,6 +87,20 @@ export default function ContentCard({ content, onUpdate, onDelete }) {
         <h3 className="font-semibold text-gray-900 mb-2">{content.title}</h3>
       )}
 
+      {/* Display generated image if available */}
+      {content.image_url && !isEditing && (
+        <div className="mb-3">
+          <img
+            src={content.image_url}
+            alt="Generated content"
+            className="w-full h-48 object-cover rounded-lg border border-gray-200"
+            onError={(e) => {
+              e.target.style.display = 'none';
+            }}
+          />
+        </div>
+      )}
+
       {isEditing ? (
         <textarea
           value={editedContent}

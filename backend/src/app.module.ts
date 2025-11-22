@@ -6,6 +6,9 @@ import { AuthModule } from './auth/auth.module';
 import { ContentModule } from './content/content.module';
 import { WebhooksModule } from './webhooks/webhooks.module';
 import { InstantDBModule } from './integrations/instantdb/instantdb.module';
+import { GoogleDriveModule } from './integrations/google-drive/google-drive.module';
+import { NanoBananaModule } from './integrations/nano-banana/nano-banana.module';
+import { AssetsModule } from './assets/assets.module';
 
 @Module({
   imports: [
@@ -17,6 +20,9 @@ import { InstantDBModule } from './integrations/instantdb/instantdb.module';
     ContentModule,
     WebhooksModule,
     InstantDBModule,
+    GoogleDriveModule,
+    NanoBananaModule,
+    AssetsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
