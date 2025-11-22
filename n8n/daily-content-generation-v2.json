@@ -1,0 +1,289 @@
+{
+  "name": "Daily Content Generation V2 (n8n-MCP)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 6 * * *"
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger-daily",
+      "name": "Daily at 6 AM",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.BACKEND_URL}}/api/webhooks/daily-content",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-webhook-secret",
+              "value": "={{$env.WEBHOOK_SECRET}}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "get-businesses",
+      "name": "Get Active Businesses",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [500, 300]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Extract businesses array from API response\nconst response = $input.first().json;\nconst businesses = response.businesses || [];\n\nif (!businesses.length) {\n  return [];\n}\n\n// Return businesses as individual items for batch processing\nreturn businesses.map(business => ({\n  json: {\n    business_id: business.id,\n    business_name: business.name,\n    ready_for_processing: true,\n    timestamp: new Date().toISOString()\n  }\n}));"
+      },
+      "id": "prepare-businesses",
+      "name": "Prepare Business List",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [750, 300]
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "id": "split-batches",
+      "name": "Process One Business at a Time",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [1000, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{$env.BACKEND_URL}}/api/content/daily/{{new Date().toISOString().split('T')[0]}}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-webhook-secret",
+              "value": "={{$env.WEBHOOK_SECRET}}"
+            },
+            {
+              "name": "Authorization",
+              "value": "Bearer {{$env.BACKEND_API_KEY}}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "get-business-context",
+      "name": "Get Business Context",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1250, 300]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Prepare context for Claude API\nconst currentBusiness = $('Process One Business at a Time').first().json;\nconst today = new Date();\nconst dateStr = today.toISOString().split('T')[0];\n\n// Build comprehensive prompt\nconst prompt = `You are a professional social media content creator.\n\nCONTEXT:\n- Business: ${currentBusiness.business_name}\n- Date: ${dateStr}\n- Day: ${today.toLocaleDateString('en-US', { weekday: 'long' })}\n\nTASK:\nGenerate engaging, professional social media content for ALL the following platforms:\n\n1. BLOG POST (800-1000 words):\n   - SEO-optimized title\n   - Engaging introduction\n   - 3-4 main sections with subheadings\n   - Conclusion with call-to-action\n   - 5 relevant tags\n\n2. TWITTER (3 tweets):\n   - Tweet 1: Informative (max 280 chars)\n   - Tweet 2: Engagement question\n   - Tweet 3: Practical tip\n   - Include 2-3 relevant hashtags each\n\n3. INSTAGRAM POST:\n   - Engaging caption (max 2200 chars)\n   - Story-driven content\n   - Clear call-to-action\n   - 10-15 relevant hashtags\n\n4. FACEBOOK POST:\n   - Conversational tone (300-500 words)\n   - Engaging question at the end\n   - 3-5 hashtags\n\n5. LINKEDIN POST:\n   - Professional insights (400-600 words)\n   - Industry perspective\n   - Formatted with bullets or numbers\n   - Professional CTA\n   - 5 professional hashtags\n\nIMPORTANT: Return ONLY a valid JSON object with this exact structure:\n{\n  \"blog\": {\n    \"title\": \"string\",\n    \"content\": \"string\",\n    \"tags\": [\"string\"]\n  },\n  \"twitter\": [\n    {\"content\": \"string\", \"hashtags\": [\"string\"]},\n    {\"content\": \"string\", \"hashtags\": [\"string\"]},\n    {\"content\": \"string\", \"hashtags\": [\"string\"]}\n  ],\n  \"instagram\": {\n    \"caption\": \"string\",\n    \"hashtags\": [\"string\"]\n  },\n  \"facebook\": {\n    \"content\": \"string\",\n    \"hashtags\": [\"string\"]\n  },\n  \"linkedin\": {\n    \"content\": \"string\",\n    \"hashtags\": [\"string\"]\n  }\n}\n\nEnsure all content is engaging, relevant, and platform-appropriate.`;\n\nreturn [{\n  json: {\n    business_id: currentBusiness.business_id,\n    business_name: currentBusiness.business_name,\n    date: dateStr,\n    prompt: prompt\n  }\n}];"
+      },
+      "id": "build-prompt",
+      "name": "Build Claude Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1500, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "anthropicApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"claude-3-5-sonnet-20241022\",\n  \"max_tokens\": 4096,\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"{{$json.prompt}}\"\n    }\n  ]\n}",
+        "options": {}
+      },
+      "id": "claude-generate",
+      "name": "Generate Content with Claude",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1750, 300]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Parse Claude response and prepare for backend\nconst claudeResponse = $input.first().json;\nconst promptData = $('Build Claude Prompt').first().json;\n\ntry {\n  // Extract text from Claude response\n  const contentText = claudeResponse.content[0].text;\n  \n  // Parse JSON from response\n  const generated = JSON.parse(contentText);\n  \n  // Build contents array for backend\n  const contents = [];\n  \n  // Blog post\n  if (generated.blog) {\n    contents.push({\n      type: 'blog',\n      platform: 'blog',\n      title: generated.blog.title,\n      content: generated.blog.content,\n      hashtags: generated.blog.tags || []\n    });\n  }\n  \n  // Twitter posts\n  if (generated.twitter && Array.isArray(generated.twitter)) {\n    generated.twitter.forEach((tweet, idx) => {\n      contents.push({\n        type: 'twitter',\n        platform: `twitter`,\n        content: tweet.content,\n        hashtags: tweet.hashtags || []\n      });\n    });\n  }\n  \n  // Instagram\n  if (generated.instagram) {\n    contents.push({\n      type: 'instagram',\n      platform: 'instagram',\n      content: generated.instagram.caption,\n      hashtags: generated.instagram.hashtags || []\n    });\n  }\n  \n  // Facebook\n  if (generated.facebook) {\n    contents.push({\n      type: 'facebook',\n      platform: 'facebook',\n      content: generated.facebook.content,\n      hashtags: generated.facebook.hashtags || []\n    });\n  }\n  \n  // LinkedIn\n  if (generated.linkedin) {\n    contents.push({\n      type: 'linkedin',\n      platform: 'linkedin',\n      content: generated.linkedin.content,\n      hashtags: generated.linkedin.hashtags || []\n    });\n  }\n  \n  return [{\n    json: {\n      business_id: promptData.business_id,\n      date: promptData.date,\n      contents: contents,\n      success: true,\n      generated_count: contents.length\n    }\n  }];\n  \n} catch (error) {\n  // Return error for logging\n  return [{\n    json: {\n      business_id: promptData.business_id,\n      date: promptData.date,\n      success: false,\n      error: error.message,\n      raw_response: claudeResponse\n    }\n  }];\n}"
+      },
+      "id": "parse-response",
+      "name": "Parse and Format Content",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2000, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.BACKEND_URL}}/api/webhooks/content-ready",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-webhook-secret",
+              "value": "={{$env.WEBHOOK_SECRET}}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json }}",
+        "options": {}
+      },
+      "id": "save-to-backend",
+      "name": "Save to Backend",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2250, 300]
+    }
+  ],
+  "connections": {
+    "Daily at 6 AM": {
+      "main": [
+        [
+          {
+            "node": "Get Active Businesses",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Active Businesses": {
+      "main": [
+        [
+          {
+            "node": "Prepare Business List",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Business List": {
+      "main": [
+        [
+          {
+            "node": "Process One Business at a Time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process One Business at a Time": {
+      "main": [
+        [
+          {
+            "node": "Get Business Context",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        null,
+        [
+          {
+            "node": "Get Active Businesses",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Business Context": {
+      "main": [
+        [
+          {
+            "node": "Build Claude Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Claude Prompt": {
+      "main": [
+        [
+          {
+            "node": "Generate Content with Claude",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Content with Claude": {
+      "main": [
+        [
+          {
+            "node": "Parse and Format Content",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse and Format Content": {
+      "main": [
+        [
+          {
+            "node": "Save to Backend",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save to Backend": {
+      "main": [
+        [
+          {
+            "node": "Process One Business at a Time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "n8n-mcp-generated"
+  },
+  "tags": []
+}

@@ -1,0 +1,164 @@
+{
+  "name": "Daily Content Generation",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 6 * * *"
+            }
+          ]
+        }
+      },
+      "name": "Cron Trigger - Daily 6AM",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "url": "={{$env.BACKEND_URL}}/api/webhooks/daily-content",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-webhook-secret",
+              "value": "={{$env.WEBHOOK_SECRET}}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Get Active Businesses",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [450, 300]
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "name": "Split Into Batches",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [650, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const business = $input.first().json.businesses[$itemIndex];\nconst today = new Date();\nconst month = today.toISOString().slice(0, 7);\n\nreturn {\n  business_id: business.id,\n  business_name: business.name,\n  voice_profile: business.voice_profile,\n  date: today.toISOString().split('T')[0],\n  month: month\n};"
+      },
+      "name": "Extract Business Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [850, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "anthropicApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "model",
+              "value": "claude-3-5-sonnet-20241022"
+            },
+            {
+              "name": "max_tokens",
+              "value": "4096"
+            },
+            {
+              "name": "messages",
+              "value": "=[{\"role\": \"user\", \"content\": \"CONTEXTO DEL NEGOCIO:\\n- Nombre: {{$json.business_name}}\\n- Industria: {{$json.voice_profile.industry}}\\n- Tono: {{$json.voice_profile.tone}}\\n\\nFecha: {{$json.date}}\\n\\nGenera contenido para redes sociales en formato JSON con esta estructura:\\n{\\n  \\\"blog\\\": { \\\"title\\\": \\\"\\\", \\\"content\\\": \\\"\\\", \\\"tags\\\": [] },\\n  \\\"twitter\\\": [{ \\\"content\\\": \\\"\\\", \\\"hashtags\\\": [] }],\\n  \\\"instagram\\\": { \\\"caption\\\": \\\"\\\", \\\"hashtags\\\": [] },\\n  \\\"facebook\\\": { \\\"content\\\": \\\"\\\", \\\"hashtags\\\": [] },\\n  \\\"linkedin\\\": { \\\"content\\\": \\\"\\\", \\\"hashtags\\\": [] }\\n}\\n\\nAsegúrate de que el contenido sea relevante, profesional y optimizado para cada plataforma.\"}]"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Generate Content with Claude",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1050, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const claudeResponse = $input.first().json.content[0].text;\nconst businessData = $('Extract Business Data').first().json;\n\ntry {\n  const generated = JSON.parse(claudeResponse);\n  \n  const contents = [];\n  \n  // Blog\n  if (generated.blog) {\n    contents.push({\n      type: 'blog',\n      platform: 'blog',\n      title: generated.blog.title,\n      content: generated.blog.content,\n      hashtags: generated.blog.tags || []\n    });\n  }\n  \n  // Twitter\n  if (generated.twitter && Array.isArray(generated.twitter)) {\n    generated.twitter.forEach((tweet, idx) => {\n      contents.push({\n        type: 'twitter',\n        platform: 'twitter',\n        content: tweet.content,\n        hashtags: tweet.hashtags || []\n      });\n    });\n  }\n  \n  // Instagram\n  if (generated.instagram) {\n    contents.push({\n      type: 'instagram',\n      platform: 'instagram',\n      content: generated.instagram.caption,\n      hashtags: generated.instagram.hashtags || []\n    });\n  }\n  \n  // Facebook\n  if (generated.facebook) {\n    contents.push({\n      type: 'facebook',\n      platform: 'facebook',\n      content: generated.facebook.content,\n      hashtags: generated.facebook.hashtags || []\n    });\n  }\n  \n  // LinkedIn\n  if (generated.linkedin) {\n    contents.push({\n      type: 'linkedin',\n      platform: 'linkedin',\n      content: generated.linkedin.content,\n      hashtags: generated.linkedin.hashtags || []\n    });\n  }\n  \n  return {\n    business_id: businessData.business_id,\n    date: businessData.date,\n    contents: contents\n  };\n} catch (error) {\n  throw new Error('Failed to parse Claude response: ' + error.message);\n}"
+      },
+      "name": "Parse and Format Content",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1250, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.BACKEND_URL}}/api/webhooks/content-ready",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-webhook-secret",
+              "value": "={{$env.WEBHOOK_SECRET}}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json }}",
+        "options": {}
+      },
+      "name": "Save to Backend",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1450, 300]
+    }
+  ],
+  "connections": {
+    "Cron Trigger - Daily 6AM": {
+      "main": [[{ "node": "Get Active Businesses", "type": "main", "index": 0 }]]
+    },
+    "Get Active Businesses": {
+      "main": [[{ "node": "Split Into Batches", "type": "main", "index": 0 }]]
+    },
+    "Split Into Batches": {
+      "main": [[{ "node": "Extract Business Data", "type": "main", "index": 0 }]]
+    },
+    "Extract Business Data": {
+      "main": [[{ "node": "Generate Content with Claude", "type": "main", "index": 0 }]]
+    },
+    "Generate Content with Claude": {
+      "main": [[{ "node": "Parse and Format Content", "type": "main", "index": 0 }]]
+    },
+    "Parse and Format Content": {
+      "main": [[{ "node": "Save to Backend", "type": "main", "index": 0 }]]
+    },
+    "Save to Backend": {
+      "main": [[{ "node": "Split Into Batches", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

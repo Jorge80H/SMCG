@@ -1,0 +1,205 @@
+{
+  "name": "Custom Content Request V2 (n8n-MCP)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "custom-content",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "Custom Content Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [250, 300],
+      "webhookId": "custom-content-request-v2"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Validate and parse webhook request\nconst body = $input.first().json.body || $input.first().json;\n\nif (!body.business_id) {\n  throw new Error('business_id is required');\n}\n\nreturn [{\n  json: {\n    business_id: body.business_id,\n    platform: body.platform || 'all',\n    topic: body.topic || '',\n    custom_prompt: body.custom_prompt || '',\n    urgency: body.urgency || 'normal',\n    date: new Date().toISOString().split('T')[0],\n    timestamp: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "parse-request",
+      "name": "Parse and Validate Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [500, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.BACKEND_URL}}/api/webhooks/custom-request",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-webhook-secret",
+              "value": "={{$env.WEBHOOK_SECRET}}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json }}",
+        "options": {}
+      },
+      "id": "get-business-context",
+      "name": "Get Business Context from Backend",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [750, 300]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Build custom prompt based on request\nconst requestData = $('Parse and Validate Request').first().json;\nconst businessContext = $input.first().json.request || {};\n\nconst platformInstructions = {\n  twitter: \"Create 3 engaging tweets (max 280 chars each) with 2-3 hashtags each.\",\n  instagram: \"Create an Instagram caption (max 2200 chars) with storytelling and 10-15 hashtags.\",\n  facebook: \"Create a Facebook post (300-500 words) in conversational tone with 3-5 hashtags.\",\n  linkedin: \"Create a LinkedIn post (400-600 words) with professional insights and 5 hashtags.\",\n  blog: \"Create a blog post (800-1000 words) with SEO-optimized title, introduction, sections, and conclusion.\",\n  all: \"Create content for ALL platforms: blog, twitter (3 tweets), instagram, facebook, and linkedin.\"\n};\n\nconst platformInstruction = platformInstructions[requestData.platform] || platformInstructions.all;\n\n// Build comprehensive prompt\nconst prompt = `You are a professional social media content creator.\n\nBUSINESS CONTEXT:\n- Business Name: ${businessContext.business_name || 'N/A'}\n- Industry: ${businessContext.voice_profile?.industry || 'General'}\n- Tone: ${businessContext.voice_profile?.tone || 'Professional'}\n\nREQUEST DETAILS:\n- Platform(s): ${requestData.platform}\n- Topic: ${requestData.topic || 'General business content'}\n- Custom Instructions: ${requestData.custom_prompt || 'None'}\n- Urgency: ${requestData.urgency}\n- Date: ${requestData.date}\n\nTASK:\n${platformInstruction}\n\nTOPIC FOCUS:\n${requestData.topic ? `Create content specifically about: ${requestData.topic}` : 'Create relevant business content for today.'}\n\n${requestData.custom_prompt ? `ADDITIONAL INSTRUCTIONS:\\n${requestData.custom_prompt}` : ''}\n\nIMPORTANT: Return ONLY a valid JSON object with the appropriate structure for the requested platform(s).\n\n${requestData.platform === 'all' ? `For 'all' platforms, use this structure:\n{\n  \"blog\": {\"title\": \"string\", \"content\": \"string\", \"tags\": [\"string\"]},\n  \"twitter\": [{\"content\": \"string\", \"hashtags\": [\"string\"]}, ...],\n  \"instagram\": {\"caption\": \"string\", \"hashtags\": [\"string\"]},\n  \"facebook\": {\"content\": \"string\", \"hashtags\": [\"string\"]},\n  \"linkedin\": {\"content\": \"string\", \"hashtags\": [\"string\"]}\n}` : `Return JSON for the ${requestData.platform} platform only.`}\n\nEnsure all content is engaging, on-brand, and platform-appropriate.`;\n\nreturn [{\n  json: {\n    business_id: requestData.business_id,\n    business_name: businessContext.business_name,\n    platform: requestData.platform,\n    topic: requestData.topic,\n    date: requestData.date,\n    prompt: prompt,\n    urgency: requestData.urgency\n  }\n}];"
+      },
+      "id": "build-custom-prompt",
+      "name": "Build Custom Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1000, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "anthropicApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"claude-3-5-sonnet-20241022\",\n  \"max_tokens\": 3000,\n  \"temperature\": 0.7,\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"{{$json.prompt}}\"\n    }\n  ]\n}",
+        "options": {}
+      },
+      "id": "claude-custom-generate",
+      "name": "Generate Custom Content with Claude",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1250, 300]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Parse Claude response and format for response\nconst claudeResponse = $input.first().json;\nconst promptData = $('Build Custom Prompt').first().json;\n\ntry {\n  // Extract text from Claude response\n  const contentText = claudeResponse.content[0].text;\n  \n  // Try to parse as JSON first\n  let generatedContent;\n  try {\n    generatedContent = JSON.parse(contentText);\n  } catch (e) {\n    // If not JSON, return as raw text\n    generatedContent = {\n      raw: contentText,\n      platform: promptData.platform\n    };\n  }\n  \n  return [{\n    json: {\n      success: true,\n      business_id: promptData.business_id,\n      business_name: promptData.business_name,\n      platform: promptData.platform,\n      topic: promptData.topic,\n      date: promptData.date,\n      urgency: promptData.urgency,\n      generated_content: generatedContent,\n      timestamp: new Date().toISOString()\n    }\n  }];\n  \n} catch (error) {\n  // Return error\n  return [{\n    json: {\n      success: false,\n      error: error.message,\n      business_id: promptData.business_id,\n      platform: promptData.platform,\n      raw_response: claudeResponse\n    }\n  }];\n}"
+      },
+      "id": "format-response",
+      "name": "Format Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1500, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ]
+          }
+        }
+      },
+      "id": "respond-webhook",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [1750, 300]
+    }
+  ],
+  "connections": {
+    "Custom Content Webhook": {
+      "main": [
+        [
+          {
+            "node": "Parse and Validate Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse and Validate Request": {
+      "main": [
+        [
+          {
+            "node": "Get Business Context from Backend",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Business Context from Backend": {
+      "main": [
+        [
+          {
+            "node": "Build Custom Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Custom Prompt": {
+      "main": [
+        [
+          {
+            "node": "Generate Custom Content with Claude",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Custom Content with Claude": {
+      "main": [
+        [
+          {
+            "node": "Format Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Response": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "n8n-mcp-generated"
+  },
+  "tags": []
+}

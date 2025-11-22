@@ -1,0 +1,22 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(claude mcp add:*)",
+      "Bash(claude mcp:*)",
+      "mcp__n8n-mcp__n8n_list_workflows",
+      "Read(//c/Users/jorge/**)",
+      "Bash(npx:*)",
+      "Bash(set INSTANT_ACCESS_TOKEN=e3b86372-aefd-45ff-9cc5-7445fdffd035)",
+      "Bash(dir:*)",
+      "Bash(npm install:*)",
+      "Bash(npm create:*)",
+      "Bash(python:*)",
+      "Bash(findstr:*)",
+      "Bash(git init:*)",
+      "Bash(git remote add:*)",
+      "Bash(git branch:*)"
+    ],
+    "deny": [],
+    "ask": []
+  }
+}
