@@ -29,6 +29,19 @@ export default function Header() {
 
           <div className="flex items-center space-x-4">
             <button
+              onClick={() => navigate('/dashboard')}
+              className="text-gray-600 hover:text-gray-900 px-3 py-2 rounded-md text-sm font-medium"
+            >
+              Dashboard
+            </button>
+            <button
+              onClick={() => navigate('/chat')}
+              className="text-gray-600 hover:text-gray-900 px-3 py-2 rounded-md text-sm font-medium flex items-center space-x-1"
+            >
+              <span>💬</span>
+              <span>Chat</span>
+            </button>
+            <button
               onClick={() => navigate('/settings')}
               className="text-gray-600 hover:text-gray-900 px-3 py-2 rounded-md text-sm font-medium"
             >

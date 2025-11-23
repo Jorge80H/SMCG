@@ -9,6 +9,7 @@ import { InstantDBModule } from './integrations/instantdb/instantdb.module';
 import { GoogleDriveModule } from './integrations/google-drive/google-drive.module';
 import { NanoBananaModule } from './integrations/nano-banana/nano-banana.module';
 import { AssetsModule } from './assets/assets.module';
+import { ChatModule } from './chat/chat.module';
 
 @Module({
   imports: [
@@ -23,6 +24,7 @@ import { AssetsModule } from './assets/assets.module';
     GoogleDriveModule,
     NanoBananaModule,
     AssetsModule,
+    ChatModule,
   ],
   controllers: [AppController],
   providers: [AppService],
